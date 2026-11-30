@@ -1,7 +1,23 @@
 #!/bin/bash
+set -euo pipefail
+
+MONGO_URI=${MONGO_URI:-}
+MONGO_HOST=${MONGO_HOST:-}
+MONGO_DB=${MONGO_DB:-}
+HEARTBEAT_URL=${HEARTBEAT_URL:-}
+COMPRESSION=${COMPRESSION:-gzip}
+ZSTD_THREADS=${ZSTD_THREADS:-4}
+READ_PREFERENCE=${READ_PREFERENCE:-}
 
 DATE_STR=`date +%Y-%m-%d-%H-%M`
-TARGET_FILENAME=mongo-$MONGO_DB-$DATE_STR.tar.gz
+case "$COMPRESSION" in
+    gzip) TARGET_FILENAME=mongo-$MONGO_DB-$DATE_STR.tar.gz ;;
+    zstd) TARGET_FILENAME=mongo-$MONGO_DB-$DATE_STR.archive.zst ;;
+    *)
+        echo "Error: COMPRESSION must be gzip or zstd, got '$COMPRESSION'"
+        exit 1
+        ;;
+esac
 TARGET_DIR=/workdir/data/archive
 
 TARGET_PATH=$TARGET_DIR/$TARGET_FILENAME
@@ -24,25 +40,29 @@ rm -rf $TARGET_DIR
 mkdir -p $TARGET_DIR
 
 CONNECTION_ARGS="-h ${MONGO_HOST}"
-if [[ -n "$MONGO_URI" ]]; then 
+if [[ -n "$MONGO_URI" ]]; then
     CONNECTION_ARGS="--uri ${MONGO_URI}"
-else 
+else
     if [[ -n "$MONGO_DB" ]]; then
         CONNECTION_ARGS+=" -d ${MONGO_DB}"
-    fi  
+    fi
+fi
+if [[ -n "$READ_PREFERENCE" ]]; then
+    CONNECTION_ARGS+=" --readPreference=${READ_PREFERENCE}"
 fi
 
 echo "Performing backup..."
-mongodump $CONNECTION_ARGS --gzip --archive=$TARGET_PATH
+if [[ "$COMPRESSION" == "zstd" ]]; then
+    mongodump $CONNECTION_ARGS --archive | zstd -q -T"$ZSTD_THREADS" -o "$TARGET_PATH"
+else
+    mongodump $CONNECTION_ARGS --gzip --archive="$TARGET_PATH"
+fi
 
-gsutil cp $TARGET_PATH gs://$BACKUPS_GS_BUCKET/$TARGET_FILENAME
-
-if [ ! $? -eq 0 ]; then
+if ! gsutil cp "$TARGET_PATH" "gs://$BACKUPS_GS_BUCKET/$TARGET_FILENAME"; then
     echo "Error copying file to Google Storage!!"
     exit 1
 fi
 
-rm -f $TARGET_PATH.tar.gz
 rm -rf $TARGET_DIR
 
 DATE_STR=`date +%Y-%m-%d-%H-%M`
@@ -50,4 +70,7 @@ echo $DATE_STR > /workdir/data/backup.date
 
 gsutil cp /workdir/data/backup.date gs://$BACKUPS_GS_BUCKET
 
-curl -I $HEARTBEAT_URL
+if [[ -n "$HEARTBEAT_URL" ]]; then
+    # A failed ping must not retry the whole backup.
+    curl -I "$HEARTBEAT_URL" || echo "Heartbeat ping failed"
+fi
