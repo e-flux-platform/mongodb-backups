@@ -1,4 +1,4 @@
-DOCKER_REPOSITORY ?= quay.io/road
+DOCKER_REPOSITORY ?= europe-west3-docker.pkg.dev/eflux-production/docker
 BRANCH_NAME ?= $(shell git rev-parse --abbrev-ref HEAD)
 GIT_HASH ?= $(shell git rev-parse HEAD)
 RELEASE_ID ?= $(shell id -un)-local
