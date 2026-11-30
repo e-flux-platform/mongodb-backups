@@ -27,7 +27,7 @@ if [[ -z "$MONGO_URI" && -z "$MONGO_HOST" ]]; then
     exit 1
 fi
 
-if ! gsutil ls gs://$BACKUPS_GS_BUCKET > /dev/null; then
+if ! gcloud storage ls gs://$BACKUPS_GS_BUCKET > /dev/null; then
     echo "Expected valid storage bucket at BACKUPS_GS_BUCKET"
     exit 1
 fi
@@ -58,7 +58,7 @@ else
     mongodump $CONNECTION_ARGS --gzip --archive="$TARGET_PATH"
 fi
 
-if ! gsutil cp "$TARGET_PATH" "gs://$BACKUPS_GS_BUCKET/$TARGET_FILENAME"; then
+if ! gcloud storage cp "$TARGET_PATH" "gs://$BACKUPS_GS_BUCKET/$TARGET_FILENAME"; then
     echo "Error copying file to Google Storage!!"
     exit 1
 fi
@@ -68,7 +68,7 @@ rm -rf $TARGET_DIR
 DATE_STR=`date +%Y-%m-%d-%H-%M`
 echo $DATE_STR > /workdir/data/backup.date
 
-gsutil cp /workdir/data/backup.date gs://$BACKUPS_GS_BUCKET
+gcloud storage cp /workdir/data/backup.date gs://$BACKUPS_GS_BUCKET/
 
 if [[ -n "$HEARTBEAT_URL" ]]; then
     # A failed ping must not retry the whole backup.
